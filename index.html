@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>한글 글자 잡기 - 파닉스 업데이트</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { touch-action: manipulation; overflow: hidden; background-color: #f0f4f8; }
+        .falling-item { position: absolute; font-weight: 900; font-size: 2.2rem; user-select: none; z-index: 20; text-shadow: 2px 2px 4px rgba(0,0,0,0.1); }
+        .brick { height: 20px; background: #a0522d; border: 1px solid #5d2e0d; width: 100%; }
+        .controller-area { padding-bottom: 60px; }
+    </style>
+</head>
+<body class="font-sans">
+
+    <div id="game-container" class="relative mx-auto max-w-md h-screen bg-sky-100 overflow-hidden shadow-2xl flex flex-col border-x-4 border-gray-300">
+        
+        <div class="absolute top-4 left-0 right-0 px-4 flex justify-between z-50 pointer-events-none">
+            <div class="bg-white/90 p-3 rounded-2xl border-2 border-blue-500 shadow-lg min-w-[100px]">
+                <div id="round-label" class="text-[10px] text-blue-600 font-bold uppercase">ROUND 1</div>
+                <div id="target-display" class="text-3xl font-black text-gray-800">ㄱ</div>
+            </div>
+            <div class="bg-white/90 p-3 rounded-2xl border-2 border-green-500 shadow-lg text-right min-w-[100px]">
+                <div class="text-[10px] text-green-600 font-bold uppercase">Progress</div>
+                <div id="score-display" class="text-2xl font-black text-gray-800">0 / 3</div>
+            </div>
+        </div>
+
+        <div id="bg-hint" class="absolute inset-0 flex items-center justify-center text-[150px] font-bold text-black/5 z-0"></div>
+
+        <div id="play-area" class="relative flex-1 bg-gradient-to-b from-blue-200 to-white">
+            <div id="player" class="absolute bottom-0 w-12 h-16 flex flex-col items-center z-40 transition-all duration-75" style="left: 50%; transform: translateX(-50%);">
+                <div class="w-10 h-14 bg-orange-500 rounded-t-[30px] relative shadow-xl border-b-4 border-orange-700">
+                    <div class="absolute -left-2 top-4 w-3 h-8 bg-orange-600 rounded-full animate-bounce"></div>
+                    <div class="absolute -right-2 top-4 w-3 h-8 bg-orange-600 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+                </div>
+            </div>
+            <div id="brick-container" class="absolute bottom-0 w-full flex flex-col-reverse z-30 pointer-events-none"></div>
+
+            <div id="next-modal" class="hidden absolute inset-0 z-[100] bg-black/70 flex items-center justify-center p-6 text-center">
+                <div class="bg-white rounded-3xl p-8 shadow-2xl w-full max-w-[300px]">
+                    <h2 class="text-xl font-bold text-gray-400 mb-2 uppercase">Excellent!</h2>
+                    <p id="modal-msg" class="text-5xl font-black text-blue-600 mb-6">ㄱ</p>
+                    <button id="continue-btn" class="w-full py-4 bg-blue-500 text-white text-2xl font-bold rounded-2xl shadow-lg active:scale-95 transition-transform">계속하기</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="controller-area h-44 bg-gray-800/90 flex justify-around items-center px-6 z-50">
+            <button onpointerdown="movePlayer(-14)" class="w-20 h-20 bg-white/10 rounded-full border-4 border-white/50 text-4xl text-white font-bold active:bg-white/30">◀</button>
+            <button onpointerdown="movePlayer(14)" class="w-20 h-20 bg-white/10 rounded-full border-4 border-white/50 text-4xl text-white font-bold active:bg-white/30">▶</button>
+        </div>
+    </div>
+
+    <script>
+        // 발음 매핑 테이블
+        const PHONICS = {
+            "ㄱ":"그", "ㄴ":"느", "ㄷ":"드", "ㄹ":"르", "ㅁ":"므", "ㅂ":"브", "ㅅ":"스", "ㅇ":"으", "ㅈ":"즈", "ㅊ":"츠", "ㅋ":"크", "ㅌ":"트", "ㅍ":"프", "ㅎ":"흐",
+            "ㄲ":"끄", "ㄸ":"뜨", "ㅃ":"쁘", "ㅆ":"쓰", "ㅉ":"쯔"
+        };
+
+        function disassemble(char) {
+            const charCode = char.charCodeAt(0) - 44032;
+            if (charCode < 0 || charCode > 11171) return [char];
+            const cho = Math.floor(charCode / 588);
+            const jung = Math.floor((charCode % 588) / 28);
+            const jong = charCode % 28;
+            const choList = ["ㄱ","ㄲ","ㄴ","ㄷ","ㄸ","ㄹ","ㅁ","ㅂ","ㅃ","ㅅ","ㅆ","ㅇ","ㅈ","ㅉ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
+            const jungList = ["ㅏ","ㅐ","ㅑ","ㅒ","ㅓ","ㅔ","ㅕ","ㅖ","ㅗ","ㅘ","ㅙ","ㅚ","ㅛ","ㅜ","ㅝ","ㅞ","ㅟ","ㅠ","ㅡ","ㅢ","ㅣ"];
+            const jongList = ["","ㄱ","ㄲ","ㄳ","ㄴ","ㄵ","ㄶ","ㄷ","ㄹ","ㄺ","ㄻ","ㄼ","ㄽ","ㄾ","ㄿ","ㅀ","ㅁ","ㅂ","ㅄ","ㅅ","ㅆ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
+            const jungBreak = { "ㅘ":["ㅗ","ㅏ"], "ㅙ":["ㅗ","ㅐ"], "ㅚ":["ㅗ","ㅣ"], "ㅝ":["ㅜ","ㅓ"], "ㅞ":["ㅜ","ㅔ"], "ㅟ":["ㅜ","ㅣ"], "ㅢ":["ㅡ","ㅣ"] };
+            
+            let result = [choList[cho]];
+            const currentJung = jungList[jung];
+            if (jungBreak[currentJung]) result.push(...jungBreak[currentJung]);
+            else result.push(currentJung);
+            if (jong > 0) result.push(jongList[jong]);
+            return result;
+        }
+
+        const STAGES = [
+            { id: 1, name: "자음", items: "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㄲㄸㅃㅆㅉ".split(''), goal: 3, type: "single" },
+            { id: 2, name: "모음", items: "ㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣ".split(''), goal: 3, type: "single" },
+            { id: 3, name: "이중모음", items: "ㅐㅒㅔㅖㅘㅙㅚㅝㅞㅟㅢ".split(''), goal: 3, type: "single" },
+            { id: 4, name: "받침없는 글자", items: ["가","나","다","러","무","비","소","어","자","치"], goal: 3, type: "combine" },
+            { id: 5, name: "이중모음 글자", items: ["화","돼","귀","의","궤","봐","췌","뒤","휘","꽤"], goal: 3, type: "combine" },
+            { id: 6, name: "받침있는 글자", items: ["각","산","곰","밥","꽃","잎","강","달","집","책"], goal: 3, type: "combine" },
+            { id: 7, name: "2음절 단어", items: ["사과","나비","포도","우유","기차","모자","바다","하늘","학교","수박"], goal: 3, type: "combine" },
+            { id: 8, name: "숫자", items: ["일","이","삼","사","오","육","칠","팔","구","십","백","천","만"], goal: 3, type: "single", showNum: true },
+            { id: 9, name: "한국 도시", items: ["서울","경기","전주","부산","인천","강릉","대구","포항","광주","대전","제주"], goal: 1, type: "combine" },
+            { id: 10, name: "한국 음식", items: ["김치","불고기","비빔밥","떡볶이","자장면","국수","치킨","전","김밥","라면"], goal: 1, type: "combine" }
+        ];
+
+        const EMOJIS = { "사과":"🍎", "나비":"🦋", "포도":"🍇", "우유":"🥛", "기차":"🚂", "모자":"🧢", "바다":"🌊", "하늘":"☁️", "학교":"🏫", "수박":"🍉", "김치":"🥬", "불고기":"🥩", "비빔밥":"🍚", "떡볶이":"🍡", "라면":"🍜" };
+        const NUMS = { "일":"1", "이":"2", "삼":"3", "사":"4", "오":"5", "육":"6", "칠":"7", "팔":"8", "구":"9", "십":"10", "백":"100", "천":"1000", "만":"10000" };
+
+        let sIdx = 0, iIdx = 0, count = 0, subIdx = 0, charInWordIdx = 0;
+        let playerX = 50, bricks = 0, combo = 0, isPaused = false;
+        let fallingItems = [], globalSpeed = 1.0;
+
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            const m = new SpeechSynthesisUtterance(text);
+            m.lang = 'ko-KR';
+            window.speechSynthesis.speak(m);
+        }
+
+        function movePlayer(d) {
+            if (isPaused) return;
+            playerX = Math.max(8, Math.min(92, playerX + d));
+            document.getElementById('player').style.left = playerX + '%';
+        }
+
+        function spawn() {
+            if (isPaused) return;
+            const stage = STAGES[sIdx];
+            const fullTarget = stage.items[iIdx];
+            
+            let targetChar;
+            if (stage.type === "combine") {
+                const parts = [];
+                for(let char of fullTarget) parts.push(...disassemble(char));
+                targetChar = parts[subIdx];
+            } else {
+                targetChar = fullTarget;
+            }
+
+            let content, type, color;
+            if (Math.random() < 0.35) {
+                type = 'CHAR'; content = targetChar; color = 'text-blue-600';
+            } else if (Math.random() < 0.1) {
+                const r = Math.random();
+                if(r<0.33) { type='UP'; content='🚀'; color='text-yellow-500'; }
+                else if(r<0.66) { type='DOWN'; content='🐢'; color='text-green-500'; }
+                else { type='HAM'; content='🔨'; color='text-red-500'; }
+            } else {
+                type = 'CHAR';
+                const distractors = "ㄱㄴㅏㅓㅗㅜㅡㅣ가나다라마바사";
+                content = distractors[Math.floor(Math.random()*distractors.length)];
+                color = 'text-gray-700';
+            }
+
+            const item = { id: Math.random(), content, type, x: Math.random()*80+10, y: -10, speed: (Math.random()*0.3+0.3)*globalSpeed + (bricks*0.03) };
+            const el = document.createElement('div');
+            el.className = `falling-item ${color}`;
+            el.style.left = item.x + '%';
+            el.innerText = item.content;
+            document.getElementById('play-area').appendChild(el);
+            item.el = el;
+            fallingItems.push(item);
+        }
+
+        function handle(it, idx) {
+            const stage = STAGES[sIdx];
+            const fullTarget = stage.items[iIdx];
+            
+            if (it.type === 'CHAR') {
+                const parts = (stage.type === "combine") ? [] : [fullTarget];
+                if(stage.type === "combine") {
+                    for(let char of fullTarget) parts.push(...disassemble(char));
+                }
+                const targetChar = parts[subIdx];
+
+                if (it.content === targetChar) {
+                    // --- 발음 로직 수정 부분 ---
+                    let soundText = PHONICS[it.content] || it.content; // '그', '느' 등
+                    
+                    if (stage.type === "combine") {
+                        // 현재 어떤 글자의 몇 번째 요소인지 파악
+                        let totalPartsBefore = 0;
+                        let currentCharObj = "";
+                        for(let char of fullTarget) {
+                            const p = disassemble(char);
+                            if (subIdx >= totalPartsBefore && subIdx < totalPartsBefore + p.length) {
+                                currentCharObj = char;
+                                // 만약 글자의 마지막 요소를 먹었다면 전체 글자 발음
+                                if (subIdx === totalPartsBefore + p.length - 1) {
+                                    soundText = char;
+                                }
+                                break;
+                            }
+                            totalPartsBefore += p.length;
+                        }
+                        
+                        speak(soundText);
+                        subIdx++;
+
+                        if (subIdx >= parts.length) {
+                            // 단어 완성 시 (2음절 이상)
+                            if (fullTarget.length > 1) {
+                                setTimeout(() => speak(fullTarget), 800);
+                            }
+                            count++; subIdx = 0;
+                            if (count >= stage.goal) showModal(fullTarget);
+                        }
+                    } else {
+                        speak(soundText);
+                        count++;
+                        if (count >= stage.goal) showModal(fullTarget);
+                    }
+                    // --- 발음 로직 끝 ---
+                    
+                    combo++;
+                    if(combo>=3) { bricks=Math.max(0, bricks-1); combo=0; renderBricks(); }
+                } else {
+                    if(navigator.vibrate) navigator.vibrate(200);
+                    bricks = Math.min(12, bricks+1); renderBricks(); combo=0;
+                }
+            } else {
+                if(it.type==='UP') { globalSpeed=1.4; setTimeout(()=>globalSpeed=1.0, 8000); }
+                else if(it.type==='DOWN') { globalSpeed=0.6; setTimeout(()=>globalSpeed=1.0, 8000); }
+                else if(it.type==='HAM') { bricks=Math.max(0, bricks-1); renderBricks(); }
+            }
+            updateUI();
+            it.el.remove(); fallingItems.splice(idx, 1);
+        }
+
+        // --- 이하 공통 로직 ---
+        function update() {
+            if (!isPaused) {
+                for (let i = fallingItems.length - 1; i >= 0; i--) {
+                    const it = fallingItems[i];
+                    it.y += it.speed;
+                    it.el.style.top = it.y + '%';
+                    const gLine = 85 - (bricks * 3);
+                    if (it.y > gLine - 5 && it.y < gLine + 5 && Math.abs(it.x - playerX) < 10) {
+                        handle(it, i);
+                        continue;
+                    }
+                    if (it.y > 105) { it.el.remove(); fallingItems.splice(i, 1); }
+                }
+            }
+            requestAnimationFrame(update);
+        }
+
+        function renderBricks() {
+            const c = document.getElementById('brick-container');
+            c.innerHTML = '';
+            for(let i=0; i<bricks; i++) {
+                const b = document.createElement('div'); b.className = 'brick'; c.appendChild(b);
+            }
+            document.getElementById('player').style.marginBottom = (bricks*20)+'px';
+        }
+
+        function showModal(char) {
+            isPaused = true;
+            document.getElementById('modal-msg').innerText = char;
+            document.getElementById('next-modal').classList.remove('hidden');
+        }
+
+        document.getElementById('continue-btn').addEventListener('click', () => {
+            isPaused = false;
+            count = 0; subIdx = 0;
+            iIdx++;
+            if (iIdx >= STAGES[sIdx].items.length) {
+                sIdx++; iIdx = 0;
+                if(sIdx >= STAGES.length) { alert("축하합니다! 졸업!"); sIdx=0; }
+            }
+            fallingItems.forEach(i => i.el.remove());
+            fallingItems = [];
+            document.getElementById('next-modal').classList.add('hidden');
+            updateUI();
+        });
+
+        function updateUI() {
+            const s = STAGES[sIdx];
+            const target = s.items[iIdx];
+            document.getElementById('round-label').innerText = `ROUND ${s.id}: ${s.name}`;
+            
+            if (s.type === "combine") {
+                const parts = [];
+                for(let c of target) parts.push(...disassemble(c));
+                document.getElementById('target-display').innerHTML = `<span class="text-blue-600">${target}</span> <span class="text-sm text-gray-400">(${parts[subIdx]})</span>`;
+            } else {
+                document.getElementById('target-display').innerText = target;
+            }
+            document.getElementById('score-display').innerText = `${count} / ${s.goal}`;
+            const hintBox = document.getElementById('bg-hint');
+            if (s.showNum) hintBox.innerText = NUMS[target] || "";
+            else if (EMOJIS[target]) hintBox.innerText = EMOJIS[target];
+            else hintBox.innerText = "";
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if(e.key === "ArrowLeft") movePlayer(-14);
+            if(e.key === "ArrowRight") movePlayer(14);
+        });
+
+        updateUI();
+        requestAnimationFrame(update);
+        setInterval(spawn, 1400);
+        setInterval(() => { if(!isPaused) bricks = Math.min(12, bricks + 1); renderBricks(); }, 20000);
+    </script>
+</body>
+</html>
